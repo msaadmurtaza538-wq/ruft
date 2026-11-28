@@ -1,0 +1,17 @@
+RUFT feasibility pilot - summary
+Run on 2026-11-28 13:55:52, Python 3.12.11, Windows 10 (AMD64)
+Forward path: 40 ms delay + normal jitter, 0.5% random loss. Reverse path: 10 ms.
+File: 500 x 1200 bytes. Window 64 packets, per-packet ACKs, no pacing, no congestion control.
+Seeds per condition: 8 (paired across detectors).
+
+SHA-256 match: 32 of 32 transfers
+
+sigma ms detector  median retx  median spurious  median time s  median reorder
+       0       PT          2.5                0          0.446            0.0%
+       0      QRW          2.5                0          0.450            0.0%
+      15       PT        430.5            427.5          0.565           92.2%
+      15      QRW           68             65.5          0.498           90.3%
+
+Pilot only: shows that the harness and the mechanism work. Eight seeds
+support no statistical claim; absolute values are inflated by the missing
+pacing and congestion control.
