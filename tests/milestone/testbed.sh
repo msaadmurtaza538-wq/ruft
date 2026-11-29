@@ -8,7 +8,7 @@
 # imp->snd, so RTT = 50 ms. Bottleneck 20 Mbit/s with a 1 BDP (125 kB)
 # drop-tail queue on btl->rcv.
 #
-# Usage: sudo ./testbed.sh up <profile>     profiles: clean loss1 loss5 jitter15
+# Usage: sudo ./testbed.sh up <profile>     profiles: clean loss1 loss5 jitter15 reorder10
 #        sudo ./testbed.sh down
 #        sudo ./testbed.sh stats             (prints qdisc counters)
 set -euo pipefail
@@ -27,6 +27,7 @@ netem_fwd() {
     loss1)    echo "delay $FWD_DELAY loss 1%" ;;
     loss5)    echo "delay $FWD_DELAY loss 5%" ;;
     jitter15) echo "delay $FWD_DELAY 15ms distribution normal" ;;
+    reorder10) echo "delay $FWD_DELAY reorder 10%" ;;   # 10% of packets skip the delay line (E2 profile R3)
     *) echo "unknown profile: $1" >&2; exit 1 ;;
   esac
 }
@@ -75,6 +76,14 @@ up() {
   echo "testbed up: profile=$profile forward='$fwd' reverse=$REV_DELAY rate=$RATE buffer=${BUF_BYTES}B"
 }
 
+offloads() {
+  for pair in snd:rf-s0 imp:rf-i0 imp:rf-i1 btl:rf-b0 btl:rf-b1 rcv:rf-r0; do
+    ns=${pair%%:*}; dev=${pair#*:}
+    echo "== $ns $dev =="
+    ip netns exec "$ns" ethtool -k "$dev" 2>/dev/null | grep -E '^(tcp-segmentation-offload|generic-segmentation-offload|generic-receive-offload):' || echo "ethtool not available"
+  done
+}
+
 stats() {
   echo "== netem forward (imp rf-i1) =="; ip netns exec imp tc -s qdisc show dev rf-i1
   echo "== netem reverse (imp rf-i0) =="; ip netns exec imp tc -s qdisc show dev rf-i0
@@ -86,5 +95,6 @@ case "${1:-}" in
   up)    up "${2:-clean}" ;;
   down)  down ;;
   stats) stats ;;
-  *) echo "usage: sudo $0 up <clean|loss1|loss5|jitter15> | down | stats" >&2; exit 1 ;;
+  offloads) offloads ;;
+  *) echo "usage: sudo $0 up <clean|loss1|loss5|jitter15|reorder10> | down | stats | offloads" >&2; exit 1 ;;
 esac

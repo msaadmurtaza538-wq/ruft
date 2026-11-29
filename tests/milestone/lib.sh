@@ -22,6 +22,7 @@ ruft_send() {   # $1 = file to send
 # ============================================================================
 
 TCPFILE_BIN="${TCPFILE_BIN:-$HERE/tcpfile/tcpfile}"
+UDPPROBE_BIN="${UDPPROBE_BIN:-$HERE/udpprobe/udpprobe}"
 tcp_recv() {    # $1 = output file path
   ip netns exec rcv timeout "$TIMEOUT_S" "$TCPFILE_BIN" recv -listen "$RCV_IP:9001" -out "$1"
 }
@@ -49,6 +50,9 @@ log_env() {
     echo "tcp_congestion_control: $(sysctl -n net.ipv4.tcp_congestion_control)"
     echo "tcp_available_congestion_control: $(sysctl -n net.ipv4.tcp_available_congestion_control)"
     echo "tcp_sack: $(sysctl -n net.ipv4.tcp_sack)  tcp_recovery: $(sysctl -n net.ipv4.tcp_recovery)"
+    echo "cpus visible: $(nproc)"
+    echo "cpu pinning: none (processes not pinned; WSL2 vCPUs are not physical cores)"
+    echo "offloads: GSO/TSO/GRO disabled on every testbed veth by testbed.sh; verified state in results/testbed/offloads.txt"
     echo "ruft binary: $RUFT_BIN ($(sha256sum "$RUFT_BIN" 2>/dev/null | cut -c1-16))"
   } > "$RESULTS/env.txt"
 }

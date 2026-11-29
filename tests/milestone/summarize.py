@@ -77,6 +77,42 @@ def testbed(rows, out):
     out.append("")
 
 
+CFG_FWD_MS = 40.0       # forward one-way delay (proposal 6.1: 40/10 ms split)
+OWD_TOL_MS = 2.0
+
+
+def binom_tol(pct_cfg, n):
+    p = pct_cfg / 100
+    return 100 * 3 * math.sqrt(max(p * (1 - p), 1e-6) / max(n, 1)) + 0.2
+
+
+def probe(rows, out):
+    out.append("## 1b. Path probe: one-way delay, reordering, timer error\n")
+    out.append("| Profile | Loss % vs configured | One-way delay median (ms) | Delay std (ms) vs σ | "
+               "Reordering: overtaking % vs configured | Overtaken % | Timer error p50 / p99 / max (µs) | Result |")
+    out.append("|---|---|---|---|---|---|---|---|")
+    for r in rows:
+        L, J, R = float(r["cfg_loss_pct"]), float(r["cfg_jitter_ms"]), float(r["cfg_reorder_pct"])
+        n = int(r["sent"])
+        loss, med, sd = float(r["loss_pct"]), float(r["owd_median_ms"]), float(r["owd_std_ms"])
+        ovt, ovn = float(r["overtaking_pct"]), float(r["overtaken_pct"])
+        lt = binom_tol(L, n)
+        checks = [abs(loss - L) <= lt, abs(med - CFG_FWD_MS) <= OWD_TOL_MS]
+        if J > 0:
+            checks.append(abs(sd - J) <= JITTER_TOL_MS)
+            reo = f"{ovt:.2f} (from jitter; none configured)"
+        else:
+            rt = binom_tol(R, n)
+            checks.append(abs(ovt - R) <= rt)
+            reo = f"{ovt:.2f} vs {R:.0f} (±{rt:.2f})"
+        out.append(f"| {r['profile']} | {loss:.2f} vs {L:.0f} (±{lt:.2f}) | {med:.2f} (target {CFG_FWD_MS:.0f}±{OWD_TOL_MS:.0f}) | "
+                   f"{sd:.2f} vs {J:.0f} | {reo} | {ovn:.2f} | "
+                   f"{float(r['timer_p50_us']):.0f} / {float(r['timer_p99_us']):.0f} / {float(r['timer_max_us']):.0f} | {ok(all(checks))} |")
+    out.append("\nOvertaking = share of packets that arrived before an earlier-sent packet (what netem `reorder` sets). "
+               "Overtaken = share of packets that arrived after a later-sent one (the proposal's reordering rate). "
+               "Timer error = how late Go's sleep-based send schedule fired; reported, no pass/fail.\n")
+
+
 def e0(rows, out):
     out.append("## 2. Correctness (E0 subset)\n")
     by = {}
@@ -132,7 +168,7 @@ def main():
     if env.exists():
         out.append("Environment:\n\n```\n" + env.read_text().strip() + "\n```\n")
     found = False
-    for name, fn in (("testbed.csv", testbed), ("e0.csv", e0), ("compare.csv", compare)):
+    for name, fn in (("testbed.csv", testbed), ("probe.csv", probe), ("e0.csv", e0), ("compare.csv", compare)):
         rows = read(name)
         if rows:
             fn(rows, out)

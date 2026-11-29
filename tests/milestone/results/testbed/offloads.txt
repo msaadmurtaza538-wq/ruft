@@ -1,0 +1,24 @@
+== snd rf-s0 ==
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+== imp rf-i0 ==
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+== imp rf-i1 ==
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+== btl rf-b0 ==
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+== btl rf-b1 ==
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+== rcv rf-r0 ==
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off

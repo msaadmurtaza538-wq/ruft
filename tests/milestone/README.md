@@ -5,6 +5,7 @@ Three tests that prove the RUFT baseline works on the emulated testbed:
 | # | Script | Proves | Target (proposal) |
 |---|---|---|---|
 | 1 | `validate_testbed.sh` | The netem/tbf path really has the configured delay, jitter, loss and rate, and the netem queue never overflows | RTT 50 ± 2 ms, loss within sampling error, ≥ 18 of 20 Mbit/s, 0 netem drops under load (§6.1) |
+| 1b | `validate_probe.sh` | One-way delay, jitter, reordering (netem `reorder 10%` profile) and Go timer error, measured with a UDP probe; offload state recorded | Delay 40 ± 2 ms, reordering within sampling error of 10%, timer error reported (M3) |
 | 2 | `e0_correctness.sh` | RUFT delivers every file intact and always terminates | 100% SHA-256 match, 0 hangs (Table 10) |
 | 3 | `compare_tcp.sh` | RUFT is in range of Linux TCP on the clean path | RUFT / CUBIC median goodput ≥ 0.8 (Table 10) |
 
@@ -38,6 +39,7 @@ Or one at a time:
 
 ```bash
 sudo ./validate_testbed.sh                                  # ~1 min
+sudo ./validate_probe.sh                                    # ~1 min (build first: cd udpprobe && CGO_ENABLED=0 go build -o udpprobe .)
 sudo ./e0_correctness.sh                                    # 7 sizes x 2 profiles x 3 reps
 sudo SYSTEMS="ruft cubic reno bbr" ./compare_tcp.sh         # add bbr after: sudo modprobe tcp_bbr
 python3 summarize.py                                        # writes results/summary.md
