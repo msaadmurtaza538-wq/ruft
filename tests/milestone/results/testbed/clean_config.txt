@@ -1,0 +1,1 @@
+testbed up: profile=clean forward='delay 40ms' reverse=10ms rate=20mbit buffer=125000B

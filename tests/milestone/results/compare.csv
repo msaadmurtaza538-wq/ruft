@@ -1,0 +1,11 @@
+profile,system,rep,status,bytes,seconds,goodput_mbps,cc_reported
+clean,cubic,1,PASS,10485760,4.7264,17.748,cubic
+clean,reno,1,PASS,10485760,4.6276,18.127,reno
+clean,reno,2,PASS,10485760,4.6258,18.134,reno
+clean,cubic,2,PASS,10485760,4.6252,18.137,cubic
+clean,reno,3,PASS,10485760,4.7279,17.743,reno
+clean,cubic,3,PASS,10485760,4.6255,18.136,cubic
+clean,reno,4,PASS,10485760,4.6265,18.132,reno
+clean,cubic,4,PASS,10485760,4.6245,18.139,cubic
+clean,cubic,5,PASS,10485760,4.6254,18.136,cubic
+clean,reno,5,PASS,10485760,4.6253,18.136,reno

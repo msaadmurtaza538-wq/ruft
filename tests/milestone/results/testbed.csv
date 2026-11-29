@@ -1,0 +1,5 @@
+profile,cfg_loss_pct,cfg_jitter_ms,ping_sent,ping_recv,ping_loss_pct,rtt_avg_ms,rtt_mdev_ms,iperf_mbps,netem_sent_pkts,netem_dropped,tbf_dropped
+clean,0,0,1000,1000,0,50.334,2.040,18.795,17614,0,11
+loss1,1,0,1000,994,0.6,50.341,2.083,,1003,6,0
+loss5,5,0,1000,948,5.2,50.344,2.079,,956,53,0
+jitter15,0,15,1000,1000,0,51.208,15.079,,1009,0,0
