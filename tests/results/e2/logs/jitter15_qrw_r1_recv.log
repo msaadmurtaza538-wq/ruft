@@ -1,1 +1,1 @@
-RESULT role=recv status=OK file=file_5MiB.bin bytes=5242880 chunks=4370 seconds=3.7725 data_pkts=4751 retx_rx=381 spurious_rx=380 spurious_ratio=0.0870 dup_chunks=381 dup_datagrams=0 reordered=4234 reorder_rate=0.8912 bad_pkts=0 flow_drops=0 acks_sent=4707
+RESULT role=recv status=OK file=file_10MiB.bin bytes=10485760 chunks=8739 seconds=7.5444 data_pkts=9688 retx_rx=949 spurious_rx=944 spurious_ratio=0.1080 dup_chunks=949 dup_datagrams=0 reordered=8743 reorder_rate=0.9025 bad_pkts=0 flow_drops=0 acks_sent=9598

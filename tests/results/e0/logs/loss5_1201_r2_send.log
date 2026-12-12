@@ -1,0 +1,1 @@
+RESULT role=send status=OK detector=pt bytes=1201 chunks=2 seconds=0.1520 goodput_mbps=0.063 pkts_sent=2 retx=0 loss_fast=0 loss_rto=0 rto_events=0 spurious_detected=0 acks_rcvd=1 srtt_ms=50.49 min_rtt_ms=50.42 rttvar_ms=14.29 reo_wnd_ms=0.00 qrw_samples=0

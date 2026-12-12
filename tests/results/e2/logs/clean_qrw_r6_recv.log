@@ -1,0 +1,1 @@
+RESULT role=recv status=OK file=file_10MiB.bin bytes=10485760 chunks=8739 seconds=6.9351 data_pkts=8739 retx_rx=0 spurious_rx=0 spurious_ratio=0.0000 dup_chunks=0 dup_datagrams=0 reordered=0 reorder_rate=0.0000 bad_pkts=0 flow_drops=0 acks_sent=4370
