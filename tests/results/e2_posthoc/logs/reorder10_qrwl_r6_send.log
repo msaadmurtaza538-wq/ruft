@@ -1,0 +1,1 @@
+RESULT role=send status=OK detector=qrw bytes=10485760 chunks=8739 seconds=7.2831 goodput_mbps=11.518 pkts_sent=9980 retx=1241 loss_fast=1413 loss_rto=0 rto_events=0 spurious_detected=1391 acks_rcvd=9817 srtt_ms=50.90 min_rtt_ms=10.11 rttvar_ms=0.90 reo_wnd_ms=42.99 qrw_samples=8860

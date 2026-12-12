@@ -1,1 +1,1 @@
-RESULT role=send status=OK detector=qrw bytes=10485760 chunks=8739 seconds=7.7282 goodput_mbps=10.854 pkts_sent=9688 retx=949 loss_fast=1026 loss_rto=0 rto_events=0 spurious_detected=1026 acks_rcvd=9597 srtt_ms=74.66 min_rtt_ms=10.14 rttvar_ms=13.04 reo_wnd_ms=59.07 qrw_samples=8742
+RESULT role=send status=OK detector=qrw bytes=10485760 chunks=8739 seconds=7.7509 goodput_mbps=10.823 pkts_sent=9642 retx=903 loss_fast=977 loss_rto=0 rto_events=0 spurious_detected=977 acks_rcvd=9546 srtt_ms=59.28 min_rtt_ms=10.14 rttvar_ms=12.35 reo_wnd_ms=55.21 qrw_samples=8666

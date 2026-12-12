@@ -17,6 +17,7 @@ type Config struct {
 	FwdDelay  time.Duration // client → server
 	FwdJitter time.Duration // standard deviation of a normal distribution
 	FwdLoss   float64       // probability in [0,1]
+	FwdSkip   float64       // probability a packet skips the delay (like netem "reorder")
 	RevDelay  time.Duration // server → client
 	RevLoss   float64
 	Seed      int64
@@ -88,6 +89,13 @@ func (r *Relay) forward() {
 		if !ok {
 			r.Stats.FwdDropped.Add(1)
 			continue
+		}
+		if r.cfg.FwdSkip > 0 {
+			r.mu.Lock()
+			if r.rng.Float64() < r.cfg.FwdSkip {
+				d = 0
+			}
+			r.mu.Unlock()
 		}
 		pkt := append([]byte(nil), buf[:n]...)
 		time.AfterFunc(d, func() { r.up.Write(pkt) })

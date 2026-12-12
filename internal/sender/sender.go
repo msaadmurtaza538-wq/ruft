@@ -51,6 +51,14 @@ type Config struct {
 	Window   int    // packets in flight (default 64)
 	Logf     func(format string, args ...any)
 	Trace    io.Writer // optional per-event CSV trace (loss declarations, RTOs)
+	// LateRTT also takes an RTT sample when a packet that was declared lost is
+	// acknowledged later under its own packet number. Off by default: the
+	// official Stage 3 results (H1) were measured without it. It is the
+	// post-hoc fix for the limitation found on the reorder10 profile, where
+	// RTT samples came almost only from packets that were not overtaken, so
+	// SRTT (and with it C1's upper clamp) was biased low. Packet numbers are
+	// unique, so such a late sample is still unambiguous.
+	LateRTT bool
 }
 
 // Result summarises one transfer, printed as the RESULT line.
@@ -394,6 +402,9 @@ func (t *tx) onAck(a *wire.ACK, now time.Time) {
 			}
 			t.est.Update(now.Sub(p.SentAt), ad)
 		} else {
+			if t.cfg.LateRTT {
+				t.est.Update(now.Sub(p.SentAt), 0)
+			}
 			t.res.SpuriousDetected++
 			t.trace(now, "spurious", p)
 		}

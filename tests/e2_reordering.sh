@@ -6,6 +6,8 @@
 #             qrw   = RUFT-M1   (C1 quantile-tracking reordering window)
 #             cubic = Linux TCP CUBIC (real-world reference; Linux TCP has SACK,
 #                     DSACK and RACK-TLP built in)
+#             qrwl  = RUFT-M1 with --late-rtt (post-hoc variant, NOT part of H1;
+#                     run separately, e.g. SYSTEMS="qrw qrwl" CSV_NAME=e2_posthoc)
 #   Profiles: clean (R0), jitter15 (R2, sigma = 15 ms), reorder10 (R3)
 #   Order:    systems shuffled inside every repetition (proposal 6.4)
 #
@@ -25,8 +27,8 @@ FILE_MB="${FILE_MB:-10}"
 [ -x "$RUFT_BIN" ] || { echo "RUFT binary not found at $RUFT_BIN — build it: go build -o bin/ruft ./cmd/ruft" >&2; exit 1; }
 [ -x "$TCPFILE_BIN" ] || { echo "tcpfile not found — build it: (cd tests/tcpfile && go build -o tcpfile .)" >&2; exit 1; }
 
-OUT="$RESULTS/e2"; mkdir -p "$OUT/logs"
-CSV="$RESULTS/e2.csv"
+OUT="$RESULTS/${CSV_NAME:-e2}"; mkdir -p "$OUT/logs"
+CSV="$RESULTS/${CSV_NAME:-e2}.csv"
 echo "profile,system,rep,status,bytes,seconds,goodput_mbps,pkts_sent,retx,spurious_rx,spurious_ratio,loss_fast,loss_rto,spurious_detected,reorder_rate,srtt_ms,min_rtt_ms,reo_wnd_ms" > "$CSV"
 trap '"$HERE/testbed.sh" down' EXIT
 
@@ -52,7 +54,11 @@ for p in "${PROFILES[@]}"; do
       else
         ruft_recv "$dst" > "$rlog" 2>&1 & rpid=$!
         sleep 0.5; t0=$(now)
-        RUFT_ARGS="--detector $sys" ruft_send "$f" > "$slog" 2>&1; src=$?
+        case "$sys" in
+          qrwl) args="--detector qrw --late-rtt" ;;
+          *)    args="--detector $sys" ;;
+        esac
+        RUFT_ARGS="$args" ruft_send "$f" > "$slog" 2>&1; src=$?
       fi
       t1=$(now)
       wait "$rpid"; rrc=$?

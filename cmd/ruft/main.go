@@ -91,13 +91,14 @@ func send(args []string) int {
 	window := fs.Int("window", sender.DefaultWindow, "packets in flight")
 	stats := fs.String("stats", "", "write the result as JSON to this file")
 	trace := fs.String("trace", "", "write a CSV trace of loss events to this file")
+	lateRTT := fs.Bool("late-rtt", false, "also sample RTT from late ACKs of packets declared lost (post-hoc variant; off for the official results)")
 	verbose := fs.Bool("v", false, "log to stderr")
 	fs.Parse(args)
 	if *to == "" || fs.NArg() != 1 {
 		fmt.Fprint(os.Stderr, usage)
 		return 1
 	}
-	cfg := sender.Config{To: *to, File: fs.Arg(0), Detector: *det, Window: *window}
+	cfg := sender.Config{To: *to, File: fs.Arg(0), Detector: *det, Window: *window, LateRTT: *lateRTT}
 	if *verbose {
 		cfg.Logf = receiver.Stdlog("send ")
 	}
