@@ -1,0 +1,7 @@
+profile,system,rep,status,bytes,seconds,goodput_mbps,pkts_sent,retx,spurious_rx,spurious_ratio,loss_fast,loss_rto,spurious_detected,reorder_rate,srtt_ms,min_rtt_ms,reo_wnd_ms
+clean,pt,1,PASS,5242880,3.6937,11.355,4370,0,0,0.0000,0,0,0,0.0000,50.45,50.21,0.00
+clean,cubic,1,PASS,5242880,2.4147,17.37,,,,,,,,,,,
+clean,qrw,1,PASS,5242880,3.6501,11.491,4370,0,0,0.0000,0,0,0,0.0000,50.46,50.21,12.55
+jitter15,cubic,1,PASS,5242880,8.5731,4.892,,,,,,,,,,,
+jitter15,pt,1,PASS,5242880,4.7045,8.916,8312,3942,3717,0.8506,6779,0,6775,0.9249,35.96,10.12,0.00
+jitter15,qrw,1,PASS,5242880,3.9118,10.722,4751,381,380,0.0870,411,0,411,0.8912,67.11,10.17,51.38

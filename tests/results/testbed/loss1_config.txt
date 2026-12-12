@@ -1,0 +1,1 @@
+testbed up: profile=loss1 forward='delay 40ms loss 1%' reverse=10ms rate=20mbit buffer=125000B

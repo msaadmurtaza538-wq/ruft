@@ -1,0 +1,1 @@
+testbed up: profile=jitter15 forward='delay 40ms 15ms distribution normal' reverse=10ms rate=20mbit buffer=125000B

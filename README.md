@@ -18,6 +18,10 @@ against the classic packet-threshold rule and RFC 8985 (RACK).
 | `pilot_results.csv` | Saad's run: one row per run (32 rows) |
 | `pilot_summary.txt` | Saad's run: medians per condition and environment details |
 | `afrasyab_run/` | Afrasyab's independent re-run of the same pilot |
+| `cmd/ruft/` | **RUFT in Go** — the `ruft send` / `ruft recv` command (Stage 3) |
+| `internal/` | Protocol packages: `wire` (frames, CRC32), `rtt` (RFC 6298 timer), `lossdet` (PT baseline and C1), `sender`, `receiver`, `impair`, `e2e` tests |
+| `cmd/ruftproxy/` | User-space impairment relay for quick checks without root (not the evaluation testbed) |
+| `tests/` | Testbed (tc netem + tbf in network namespaces), validation, E0 correctness, TCP comparison, **E2 experiment** (`e2_reordering.sh`) |
 
 ## Feasibility pilot
 
@@ -83,3 +87,52 @@ git push
 
 Commit messages say what changed (`Add RTO timer to sender`, not `update`). We never
 commit passwords, tokens or files over 50 MB.
+
+
+## RUFT in Go (Stage 3)
+
+### Build and test
+
+```bash
+go build -o bin/ruft ./cmd/ruft               # the protocol
+(cd tests/tcpfile && go build -o tcpfile .)   # Linux TCP baseline
+go test ./...                                 # unit + end-to-end tests (about 10 s)
+go test ./internal/wire -fuzz=FuzzDecode -fuzztime=60s   # fuzz the frame parser
+```
+
+### Use
+
+```bash
+ruft recv --listen 10.0.3.2:9000 --out DIR
+ruft send --to 10.0.3.2:9000 --detector pt  FILE    # RUFT-base (baseline)
+ruft send --to 10.0.3.2:9000 --detector qrw FILE    # RUFT-M1 (C1)
+```
+
+Each side prints one `RESULT key=value …` line. The receiver's `spurious_rx` is the
+ground truth for H1: a retransmitted chunk that arrives when the receiver already holds it.
+Optional: `--stats FILE.json`, `--trace FILE.csv` (sender loss events), `-v` (log).
+Exit codes: 0 verified transfer, 1 error, 2 sender got no FIN-ACK.
+
+### What is implemented
+
+| Area | Implementation |
+|---|---|
+| Frames | Proposal Table 4: 24-byte header, CRC32 on every packet, DATA ≤ 1,200 B, ACK with up to 32 packet-number ranges and ACK delay, SYN / SYN-ACK / FIN / FIN-ACK |
+| Handshake and teardown | Random 64-bit connection ID; 6 SYN attempts (≈ 12.6 s); SHA-256 in FIN; FIN-ACK OK or MISMATCH; receiver lingers and answers repeated FINs; file kept as `.part` until the digest matches |
+| Reliability | New packet number per transmission (unambiguous RTT samples); RFC 6298 RTO (floor 200 ms, backoff, abort after 8 RTOs in a row) |
+| ACK policy | Every second packet, at once on a gap or reordering, at most 25 ms delay |
+| Flow control | Receiver advertises a chunk limit (default 4,096 chunks) |
+| Window | Fixed 64 packets ≈ 77 kB, below the 125 kB BDP of the default path, so no congestive loss; congestion control is outside the Stage 3 scope |
+| Loss detection | `pt`: lost once 3 later-sent packets are acknowledged. `qrw` (C1): lost once overtaken and older than latest RTT + reo_wnd, reo_wnd = clamp(1.1 × q95 of the last 128 reordering delays, min_RTT/8, SRTT), min_RTT/4 below 8 samples, +25 % feedback on spurious declarations, decay after 32 quiet RTTs |
+| Security | File name reduced to a base name and written only in the output directory; packets from other connection IDs dropped; frame parser fuzzed |
+
+### Stage 3 experiment (H1)
+
+```bash
+cd tests
+sudo ./validate_testbed.sh                 # T1: testbed still matches its configuration
+sudo PROFILES="clean loss5" REPS=3 ./e0_correctness.sh    # E0 subset: correctness
+sudo ./e2_reordering.sh                    # E2: pt vs qrw vs TCP CUBIC, 3 profiles x 10 reps
+```
+
+`results/e2.csv` has one row per run (spurious retransmissions, goodput, reordering rate).

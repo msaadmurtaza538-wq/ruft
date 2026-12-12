@@ -16,8 +16,9 @@ RUFT_BIN="${RUFT_BIN:-$HERE/../bin/ruft}"
 ruft_recv() {   # $1 = output directory
   ip netns exec rcv timeout "$TIMEOUT_S" "$RUFT_BIN" recv --listen "$RCV_IP:9000" --out "$1"
 }
-ruft_send() {   # $1 = file to send
-  ip netns exec snd timeout "$TIMEOUT_S" "$RUFT_BIN" send --to "$RCV_IP:9000" "$1"
+ruft_send() {   # $1 = file to send; extra flags from RUFT_ARGS, e.g. RUFT_ARGS="--detector qrw"
+  # shellcheck disable=SC2086
+  ip netns exec snd timeout "$TIMEOUT_S" "$RUFT_BIN" send --to "$RCV_IP:9000" ${RUFT_ARGS:-} "$1"
 }
 # ============================================================================
 

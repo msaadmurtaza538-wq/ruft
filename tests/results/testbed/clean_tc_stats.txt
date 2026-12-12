@@ -1,0 +1,12 @@
+== netem forward (imp rf-i1) ==
+qdisc netem 8001: root refcnt 5 limit 10000 delay 40ms seed 14096029855502451661
+ Sent 26320787 bytes 17611 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+== netem reverse (imp rf-i0) ==
+qdisc netem 8002: root refcnt 5 limit 10000 delay 10ms seed 3152600118840689861
+ Sent 1805542 bytes 9901 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+== tbf bottleneck (btl rf-b1) ==
+qdisc tbf 8003: root refcnt 5 rate 20Mbit burst 15000b lat 44ms 
+ Sent 26304133 bytes 17600 pkt (dropped 11, overlimits 49588 requeues 0) 
+ backlog 0b 0p requeues 0
