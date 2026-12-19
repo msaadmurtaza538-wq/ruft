@@ -1,119 +1,153 @@
-// Command ruft sends or receives one file with RUFT, a reliable file-transfer
-// protocol over UDP with pluggable loss detection.
-//
-//	ruft recv --listen 10.0.3.2:9000 --out DIR
-//	ruft send --to 10.0.3.2:9000 [--detector pt|qrw] FILE
-//
-// Each side prints one RESULT line (key=value pairs) to standard output for
-// the experiment scripts. Exit codes follow the proposal: 0 on a verified
-// transfer; 1 on error; 2 (sender) if all data was acknowledged but FIN-ACK
-// never arrived.
 package main
 
 import (
-	"encoding/json"
+	"encoding/csv"
 	"flag"
 	"fmt"
 	"os"
-	"time"
+	"path/filepath"
+	"strconv"
 
-	"github.com/msaadmurtaza538-wq/ruft/internal/receiver"
-	"github.com/msaadmurtaza538-wq/ruft/internal/sender"
+	"github.com/msaadmurtaza538-wq/ruft/internal/ruft"
 )
-
-const usage = `usage:
-  ruft recv --listen ADDR --out DIR [flags]
-  ruft send --to ADDR [--detector pt|qrw] [flags] FILE
-
-detectors:
-  pt   packet threshold, the baseline (RUFT-base; RFC 9002 kPacketThreshold = 3)
-  qrw  C1 quantile-tracking reordering window (RUFT-M1)
-`
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(1)
+		usage()
 	}
 	switch os.Args[1] {
-	case "recv":
-		os.Exit(recv(os.Args[2:]))
 	case "send":
-		os.Exit(send(os.Args[2:]))
-	case "-h", "--help", "help":
-		fmt.Print(usage)
+		cmdSend(os.Args[2:])
+	case "recv":
+		cmdRecv(os.Args[2:])
 	default:
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(1)
+		usage()
 	}
 }
 
-func writeJSON(path string, v any) {
-	if path == "" {
-		return
-	}
-	b, _ := json.MarshalIndent(v, "", "  ")
-	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "stats:", err)
-	}
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: ruft send --to HOST:PORT [--detector qrw|pt] [--cc aimd|fixed] [--metrics-csv PATH] FILE")
+	fmt.Fprintln(os.Stderr, "       ruft recv --listen HOST:PORT --out DIR")
+	os.Exit(2)
 }
 
-func recv(args []string) int {
-	fs := flag.NewFlagSet("recv", flag.ExitOnError)
-	listen := fs.String("listen", ":9000", "UDP address to listen on")
-	out := fs.String("out", ".", "output directory")
-	wait := fs.Duration("wait", 0, "give up if no SYN arrives within this time (0 = forever)")
-	idle := fs.Duration("idle", 30*time.Second, "abort after this long without a valid packet")
-	linger := fs.Duration("linger", 2*time.Second, "time to answer repeated FINs after FIN-ACK")
-	window := fs.Uint("flow-window", 4096, "flow-control window in chunks")
-	stats := fs.String("stats", "", "write the result as JSON to this file")
-	verbose := fs.Bool("v", false, "log to stderr")
-	fs.Parse(args)
-
-	cfg := receiver.Config{Listen: *listen, OutDir: *out, Wait: *wait, IdleTimeout: *idle, Linger: *linger, FlowWindow: uint32(*window)}
-	if *verbose {
-		cfg.Logf = receiver.Stdlog("recv ")
-	}
-	res, err := receiver.Run(cfg)
-	fmt.Println(res)
-	writeJSON(*stats, res)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "recv:", err)
-		return 1
-	}
-	return 0
+func die(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, "ruft: "+format+"\n", a...)
+	os.Exit(1)
 }
 
-func send(args []string) int {
+func cmdSend(args []string) {
 	fs := flag.NewFlagSet("send", flag.ExitOnError)
-	to := fs.String("to", "", "receiver UDP address")
-	det := fs.String("detector", "pt", "loss detector: pt (baseline) or qrw (C1)")
-	window := fs.Int("window", sender.DefaultWindow, "packets in flight")
-	stats := fs.String("stats", "", "write the result as JSON to this file")
-	trace := fs.String("trace", "", "write a CSV trace of loss events to this file")
-	lateRTT := fs.Bool("late-rtt", false, "also sample RTT from late ACKs of packets declared lost (post-hoc variant; off for the official results)")
-	verbose := fs.Bool("v", false, "log to stderr")
-	fs.Parse(args)
+	to := fs.String("to", "", "receiver address HOST:PORT")
+	det := fs.String("detector", "qrw", "loss detector: qrw (C1) or pt (baseline)")
+	cc := fs.String("cc", "aimd", "congestion control: aimd or fixed")
+	chunk := fs.Int("chunk", ruft.DefaultChunkSize, "payload chunk size in bytes")
+	initCwnd := fs.Int("init-cwnd", 10, "initial congestion window in packets")
+	maxCwnd := fs.Int("max-cwnd", 512, "max congestion window in packets")
+	pacing := fs.Bool("pacing", true, "enable packet pacing")
+	jitterMs := fs.Float64("jitter-ms", 0, "optional emulated normal jitter std-dev in ms (for two-laptop demos)")
+	metricsCSV := fs.String("metrics-csv", "", "optional CSV path to append transfer metrics")
+	profile := fs.String("profile", "", "optional testbed profile label for metrics CSV")
+	rep := fs.Int("rep", 0, "optional repetition number for metrics CSV")
+	_ = fs.Parse(args)
+
 	if *to == "" || fs.NArg() != 1 {
-		fmt.Fprint(os.Stderr, usage)
-		return 1
+		usage()
 	}
-	cfg := sender.Config{To: *to, File: fs.Arg(0), Detector: *det, Window: *window, LateRTT: *lateRTT}
-	if *verbose {
-		cfg.Logf = receiver.Stdlog("send ")
+	detKind, ok := ruft.ParseDetector(*det)
+	if !ok {
+		die("unknown detector %q (use qrw or pt)", *det)
 	}
-	if *trace != "" {
-		f, err := os.Create(*trace)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "trace:", err)
-			return 1
+
+	stats, err := ruft.SendFile(ruft.SendConfig{
+		To:         *to,
+		FilePath:   fs.Arg(0),
+		Detector:   detKind,
+		ChunkSize:  *chunk,
+		CC:         *cc,
+		InitCwnd:   *initCwnd,
+		MaxCwnd:    *maxCwnd,
+		Pacing:     *pacing,
+		JitterMs:   *jitterMs,
+		MetricsCSV: *metricsCSV,
+	})
+	if err != nil {
+		die("%v", err)
+	}
+
+	if *metricsCSV != "" {
+		if err := appendMetricsCSV(*metricsCSV, *profile, *rep, stats); err != nil {
+			die("write metrics csv: %v", err)
 		}
-		defer f.Close()
-		fmt.Fprintln(f, "t_us,event,pn,chunk,retx,srtt_ms,reo_wnd_ms")
-		cfg.Trace = f
 	}
-	res, code := sender.Run(cfg)
-	fmt.Println(res)
-	writeJSON(*stats, res)
-	return code
+
+	fmt.Printf("detector=%s cc=%s file_bytes=%d total_bytes_sent=%d total_packets=%d retransmitted=%d spurious_retransmitted=%d seconds=%.4f goodput_mbps=%.3f reorder_rate=%.4f\n",
+		stats.Detector, stats.CC, stats.Bytes, stats.BytesSent,
+		stats.Transmissions, stats.Retransmissions, stats.SpuriousRetx,
+		stats.DurationSeconds, stats.GoodputMbps, stats.ReorderingRate)
+}
+
+func cmdRecv(args []string) {
+	fs := flag.NewFlagSet("recv", flag.ExitOnError)
+	listen := fs.String("listen", "", "address to listen on HOST:PORT")
+	out := fs.String("out", "", "output directory")
+	_ = fs.Parse(args)
+
+	if *listen == "" || *out == "" {
+		usage()
+	}
+	stats, err := ruft.RecvFile(ruft.RecvConfig{
+		Listen: *listen,
+		OutDir: *out,
+	})
+	if err != nil {
+		die("%v", err)
+	}
+	fmt.Printf("out=%s bytes=%d arrivals=%d reordered=%d sha256_ok=%v\n",
+		stats.OutPath, stats.Bytes, stats.Arrivals, stats.Reordered, stats.SHA256OK)
+}
+
+func appendMetricsCSV(path, profile string, rep int, s ruft.SendStats) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	needHeader := false
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		needHeader = true
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	w := csv.NewWriter(f)
+	if needHeader {
+		if err := w.Write([]string{
+			"profile", "detector", "cc", "rep", "bytes", "seconds", "goodput_mbps",
+			"transmissions", "retransmissions", "spurious_retransmissions", "arrivals", "reordered", "reordering_rate",
+		}); err != nil {
+			return err
+		}
+	}
+	err = w.Write([]string{
+		profile,
+		string(s.Detector),
+		s.CC,
+		strconv.Itoa(rep),
+		strconv.FormatUint(s.Bytes, 10),
+		fmt.Sprintf("%.4f", s.DurationSeconds),
+		fmt.Sprintf("%.3f", s.GoodputMbps),
+		strconv.FormatUint(s.Transmissions, 10),
+		strconv.FormatUint(s.Retransmissions, 10),
+		strconv.FormatUint(s.SpuriousRetx, 10),
+		strconv.FormatUint(s.Arrivals, 10),
+		strconv.FormatUint(s.Reordered, 10),
+		fmt.Sprintf("%.4f", s.ReorderingRate),
+	})
+	if err != nil {
+		return err
+	}
+	w.Flush()
+	return w.Error()
 }
