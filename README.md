@@ -1,138 +1,163 @@
 # RUFT: Jitter-Robust Loss Recovery for Bulk File Transfer over UDP
 
-Computer Networks project by **Muhammad Afrasyab Asif** (540409) and
-**Muhammad Saad Murtaza** (543326).
+**Course:** EE-353 Computer Networks (BESE-16A), NUST SEECS  
+**Instructor:** Ali Hassan | **Lab Engineer:** Rafia Ahmad  
+**Team Members:**
+- **Muhammad Afrasyab Asif** (CMS ID: `540409`, Section: `BESE-16A`)
+- **Muhammad Saad Murtaza** (CMS ID: `543326`, Section: `BESE-16A`)
 
-RUFT is a QUIC-style reliable file-transfer protocol over UDP. We use it to test **C1**,
-a loss detector that sets its waiting time from the measured packet-reordering delays,
-against the classic packet-threshold rule and RFC 8985 (RACK).
+RUFT is a QUIC-inspired reliable bulk file-transfer protocol over UDP written in Go. It implements and evaluates **C1 (QRW — Quantile-Tracking Reordering Window)**, an adaptive sender-side loss detector that learns path reordering delays from the 95th percentile of recent overtaken packets, against the standard **Packet Threshold (PT, 3-packet rule)** baseline and **Linux TCP CUBIC/Reno** on a validated `tc netem`/`tbf` testbed.
 
-## Repository contents
+---
 
-| File or folder | What it is |
+## Repository Structure
+
+| Path | Description |
 |---|---|
-| `README.md` | Project overview (this file) |
-| `SAAD_SETUP.md` | Step-by-step setup guide for Saad |
-| `AFRASYAB_SETUP.md` | Step-by-step setup guide for Afrasyab |
-| `ruft_pilot.py` | Feasibility pilot script (Python 3.10+, standard library only) |
-| `pilot_results.csv` | Saad's run: one row per run (32 rows) |
-| `pilot_summary.txt` | Saad's run: medians per condition and environment details |
-| `afrasyab_run/` | Afrasyab's independent re-run of the same pilot |
-| `cmd/ruft/` | **RUFT in Go** — the `ruft send` / `ruft recv` command (Stage 3) |
-| `internal/` | Protocol packages: `wire` (frames, CRC32), `rtt` (RFC 6298 timer), `lossdet` (PT baseline and C1), `sender`, `receiver`, `impair`, `e2e` tests |
-| `cmd/ruftproxy/` | User-space impairment relay for quick checks without root (not the evaluation testbed) |
-| `tests/` | Testbed (tc netem + tbf in network namespaces), validation, E0 correctness, TCP comparison, **E2 experiment** (`e2_reordering.sh`) |
+| `cmd/ruft/main.go` | CLI entry point (`ruft send` and `ruft recv`) and metrics CSV writer |
+| `internal/ruft/protocol.go` | Wire encoding/decoding (`SYN`, `SYN_ACK`, `DATA`, `ACK`, `FIN`, `FIN_ACK`) |
+| `internal/ruft/detector.go` | Pluggable loss detectors: `pt` (Packet Threshold) and `qrw` (C1 adaptive window) |
+| `internal/ruft/sender.go` | Sender state machine: RFC 6298 RTO, AIMD congestion control, pacing, ground-truth spurious accounting |
+| `internal/ruft/receiver.go` | Receiver state machine: `.part` atomic write, SHA-256 verification, `FIN_ACK` linger |
+| `internal/ruft/ruft_test.go` | Unit tests for C1 window/feedback, edge file sizes (`0 B`–`250 KB`), and reordering proxy |
+| `bin/ruft` | Compiled static Linux `amd64` RUFT binary |
+| `tests/` | Linux `ip netns` + `tc netem`/`tbf` testbed (`testbed.sh`, `e0_correctness.sh`, `compare_tcp.sh`, `h1_experiment.sh`, `h1_stats.py`, `summarize.py`, `tcpfile/`, `udpprobe/`) |
+| `tests/results/` | Saved Stage 3 experiment CSVs, qdisc stats, statistical summaries, and plots |
+| `ruft_pilot.py` | Stage 2 Python feasibility pilot (`pilot_results.csv`, `afrasyab_run/`) |
+| `docs/` | Milestone, testbed validation, and Stage 3 final research reports |
 
-## Feasibility pilot
+---
 
-`ruft_pilot.py` sends a 500-packet file (1,200-byte chunks) over real UDP sockets on the
-computer's loopback interface, through a user-space proxy:
+## User Manual
 
-- Forward path: 40 ms delay, normal jitter (sigma = 0 or 15 ms), 0.5% random loss
-- Reverse path: 10 ms delay, no loss
-- Fixed window of 64 packets, one ACK per packet, no pacing, no congestion control
+### 1. Required Software and Dependencies
 
-It compares two loss detectors over 8 paired seeds per condition (32 runs in total):
+- **OS / Kernel:** Linux (or Windows with **WSL2 Ubuntu**, kernel `6.x+` supporting `ip netns`, `veth`, `tc netem`, and `tc tbf`)
+- **Go:** `go 1.26+` (for building from source and running unit tests)
+- **Linux Networking Utilities** (required for testbed experiments):
+  ```bash
+  sudo apt update
+  sudo apt install -y iproute2 iperf3 ethtool iputils-ping python3
+  ```
+- **Python 3.10+** (standard library only for `ruft_pilot.py`, `summarize.py`, and core `h1_stats.py`; optional `scipy` and `matplotlib` for exact SciPy Mann–Whitney U and PNG plot generation):
+  ```bash
+  sudo apt install -y python3-scipy python3-matplotlib   # optional for plots
+  ```
 
-- **PT (packet threshold):** a packet is declared lost once 3 later-sent packets are
-  acknowledged.
-- **QRW (C1, quantile-tracking reordering window):** a packet is declared lost once its
-  age exceeds the latest RTT plus a reordering window set from the 95th percentile of
-  measured reordering delays.
+---
 
-A retransmission counts as **spurious** when an earlier transmission of the same chunk
-had already reached the receiver. This is taken from the receiver's own log, not
-estimated by the sender.
+### 2. Installation and Setup Procedure
 
-### How to run
+1. Clone the repository and enter it (inside WSL2/Linux):
+   ```bash
+   git clone https://github.com/msaadmurtaza538-wq/ruft.git
+   cd ruft
+   ```
+2. Run Go unit/integration tests and build the static `ruft` binary:
+   ```bash
+   go test -v ./...
+   CGO_ENABLED=0 go build -o bin/ruft ./cmd/ruft
+   ```
+3. Build the testbed helper binaries (`tcpfile` and `udpprobe`) and ensure script permissions:
+   ```bash
+   (cd tests/tcpfile && CGO_ENABLED=0 go build -o tcpfile .)
+   (cd tests/udpprobe && CGO_ENABLED=0 go build -o udpprobe .)
+   chmod +x tests/*.sh tests/*.py bin/ruft
+   ```
 
-```
-python ruft_pilot.py
-```
+---
 
-It finishes in under a minute and writes `pilot_results.csv` and `pilot_summary.txt`
-into the current folder. Optional settings: `--seeds 8`, `--sigmas 0 15`,
-`--packets 500`, `--window 64`.
+### 3. Dataset / Input Requirements
 
-### Results
+- **General transfer (`ruft send`):** Accepts **any binary or text file** of any size (`0` bytes up to tens of MiB). No external dataset download is needed.
+- **Automated experiment suites:** `e0_correctness.sh`, `compare_tcp.sh`, and `h1_experiment.sh` automatically generate deterministic-size random binary payloads from `/dev/urandom` inside `tests/results/` (`0 B`, `1 B`, `1199 B`, `1200 B`, `1201 B`, `1 MiB + 17 B`, `5 MiB`, `10 MiB`, and `20 MiB`).
 
-**Run 1: Saad's laptop** (28 November 2026, Windows 10, Python 3.12.11, commit c15a956)
+---
 
-| Jitter sigma | Detector | Median retransmissions | Median spurious | Median time (s) |
-|---|---|---|---|---|
-| 0 ms | PT | 2.5 | 0 | 0.446 |
-| 0 ms | QRW (C1) | 2.5 | 0 | 0.450 |
-| 15 ms | PT | 430.5 | 427.5 | 0.565 |
-| 15 ms | QRW (C1) | 68 | 65.5 | 0.498 |
+### 4. How to Run the Project
 
-SHA-256 matched in 32 of 32 transfers. At sigma = 15 ms, C1 had 85% fewer spurious
-retransmissions than PT.
+#### Quick Two-Terminal File Transfer (Localhost or LAN)
 
-**Run 2: Afrasyab's laptop:** see `afrasyab_run/pilot_summary.txt`.
+1. **Start the receiver** (specify listen address and output directory; saves under the original filename):
+   ```bash
+   ./bin/ruft recv --listen 127.0.0.1:9000 --out ./received_files
+   ```
+2. **Send a file** (uses C1/QRW loss detector and AIMD congestion control with pacing by default):
+   ```bash
+   ./bin/ruft send --to 127.0.0.1:9000 path/to/myfile.bin
+   ```
 
-> **Limits.** This is a feasibility pilot, not evidence for our hypotheses. Eight seeds
-> support no statistical claim, and absolute counts are inflated because the pilot has no
-> pacing or congestion control. H1 is tested later in the full E2 experiment.
-
-## How we work
-
-We both **pull before starting** and **push when finished**:
-
-```
-git pull
-git add .
-git commit -m "Short description of what changed"
-git push
-```
-
-Commit messages say what changed (`Add RTO timer to sender`, not `update`). We never
-commit passwords, tokens or files over 50 MB.
-
-
-## RUFT in Go (Stage 3)
-
-### Build and test
-
+#### Verify Integrity
 ```bash
-go build -o bin/ruft ./cmd/ruft               # the protocol
-(cd tests/tcpfile && go build -o tcpfile .)   # Linux TCP baseline
-go test ./...                                 # unit + end-to-end tests (about 10 s)
-go test ./internal/wire -fuzz=FuzzDecode -fuzztime=60s   # fuzz the frame parser
+sha256sum path/to/myfile.bin ./received_files/myfile.bin
 ```
 
-### Use
+---
 
-```bash
-ruft recv --listen 10.0.3.2:9000 --out DIR
-ruft send --to 10.0.3.2:9000 --detector pt  FILE    # RUFT-base (baseline)
-ruft send --to 10.0.3.2:9000 --detector qrw FILE    # RUFT-M1 (C1)
-```
+### 5. Important Commands and Options
 
-Each side prints one `RESULT key=value …` line. The receiver's `spurious_rx` is the
-ground truth for H1: a retransmitted chunk that arrives when the receiver already holds it.
-Optional: `--stats FILE.json`, `--trace FILE.csv` (sender loss events), `-v` (log).
-Exit codes: 0 verified transfer, 1 error, 2 sender got no FIN-ACK.
+#### `ruft send` Flags
+| Flag | Default | Description |
+|---|---|---|
+| `--to` | *(required)* | Receiver UDP `HOST:PORT` |
+| `--detector` | `qrw` | Loss detector: `qrw` (or `c1`) for Quantile-Tracking Reordering Window, or `pt` for Packet Threshold (3-packet rule) |
+| `--cc` | `aimd` | Congestion control: `aimd` (Slow Start + AIMD $\beta=0.7$) or `fixed` (constant `init-cwnd`) |
+| `--chunk` | `1200` | Payload bytes per UDP packet |
+| `--init-cwnd` | `10` | Initial congestion window (packets) |
+| `--max-cwnd` | `512` | Maximum congestion window (packets) |
+| `--pacing` | `true` | Enable smooth burst-capped inter-packet pacing |
+| `--metrics-csv` | `""` | Optional CSV file path to append per-transfer metrics |
+| `--profile` | `""` | Profile label written to `--metrics-csv` |
+| `--rep` | `0` | Repetition index written to `--metrics-csv` |
 
-### What is implemented
+#### `ruft recv` Flags
+| Flag | Default | Description |
+|---|---|---|
+| `--listen` | *(required)* | Local UDP `HOST:PORT` to bind |
+| `--out` | *(required)* | Directory where the verified file is saved under its original filename |
 
-| Area | Implementation |
+#### Testbed Scripts (`tests/`)
+| Script | Purpose |
 |---|---|
-| Frames | Proposal Table 4: 24-byte header, CRC32 on every packet, DATA ≤ 1,200 B, ACK with up to 32 packet-number ranges and ACK delay, SYN / SYN-ACK / FIN / FIN-ACK |
-| Handshake and teardown | Random 64-bit connection ID; 6 SYN attempts (≈ 12.6 s); SHA-256 in FIN; FIN-ACK OK or MISMATCH; receiver lingers and answers repeated FINs; file kept as `.part` until the digest matches |
-| Reliability | New packet number per transmission (unambiguous RTT samples); RFC 6298 RTO (floor 200 ms, backoff, abort after 8 RTOs in a row) |
-| ACK policy | Every second packet, at once on a gap or reordering, at most 25 ms delay |
-| Flow control | Receiver advertises a chunk limit (default 4,096 chunks) |
-| Window | Fixed 64 packets ≈ 77 kB, below the 125 kB BDP of the default path, so no congestive loss; congestion control is outside the Stage 3 scope |
-| Loss detection | `pt`: lost once 3 later-sent packets are acknowledged. `qrw` (C1): lost once overtaken and older than latest RTT + reo_wnd, reo_wnd = clamp(1.1 × q95 of the last 128 reordering delays, min_RTT/8, SRTT), min_RTT/4 below 8 samples, +25 % feedback on spurious declarations, decay after 32 quiet RTTs |
-| Security | File name reduced to a base name and written only in the output directory; packets from other connection IDs dropped; frame parser fuzzed |
+| `sudo ./testbed.sh up <profile>` | Creates 4 network namespaces (`snd`, `imp`, `btl`, `rcv`) with `tc netem` + `tc tbf` (`20 Mbit/s`, `125 kB`) and disables GSO/TSO/GRO |
+| `sudo ./validate_testbed.sh` | Validates RTT (`50±2 ms`), jitter, loss, `18+ Mbit/s` bottleneck rate, and `0` netem queue drops |
+| `sudo ./validate_probe.sh` | Probes one-way delay (`40±2 ms`), reordering (`10%` netem), and Go timer error |
+| `sudo ./e0_correctness.sh` | Runs 42 edge-size transfers across `clean` and `loss5` checking 100% SHA-256 match and 0 hangs |
+| `sudo ./compare_tcp.sh` | Compares RUFT vs Linux TCP CUBIC on 10 MiB clean-path transfers (10 reps, randomized order) |
+| `sudo ./h1_experiment.sh` | Runs 80 paired `pt` vs `qrw` 5 MiB transfers across `clean`, `jitter15`, `loss1`, `reorder10` |
+| `python3 ./h1_stats.py ./results` | Computes medians, 95% bootstrap CIs, Mann–Whitney U tests, and PNG charts |
 
-### Stage 3 experiment (H1)
+---
+
+### 6. Expected Output
+
+- **Sender console output:**
+  ```text
+  detector=qrw cc=aimd bytes=10485760 seconds=4.8789 goodput_mbps=17.194 tx=8972 retx=233 spurious=0 reorder_rate=0.0000
+  ```
+- **Receiver console output:**
+  ```text
+  out=/tmp/out/file.bin bytes=10485760 arrivals=8972 reordered=0 sha256_ok=true
+  ```
+- **Testbed outputs in `tests/results/`:**
+  - `summary.md`: Pass/fail tables for testbed validation, E0 correctness (`42/42 PASS`), and RUFT vs TCP CUBIC (`0.95× CUBIC`, `PASS`).
+  - `h1.csv` and `h1_summary.md`: H1 evaluation showing `87.4%` spurious-retransmission reduction under `jitter15` ($p = 8.981\times 10^{-5}$) and `93.4%` reduction under `reorder10` ($p = 9.032\times 10^{-5}$).
+  - `h1_spurious.png` and `h1_goodput.png`: Bar charts comparing `PT` vs `QRW`.
+
+---
+
+### 7. Reproducing All Experiments and Results
+
+To reproduce the complete Stage 3 evaluation from scratch inside WSL2/Linux:
 
 ```bash
-cd tests
-sudo ./validate_testbed.sh                 # T1: testbed still matches its configuration
-sudo PROFILES="clean loss5" REPS=3 ./e0_correctness.sh    # E0 subset: correctness
-sudo ./e2_reordering.sh                    # E2: pt vs qrw vs TCP CUBIC, 3 profiles x 10 reps
+cd /mnt/c/Ruft/tests
+sudo -E ./run_all.sh
+sudo -E ./h1_experiment.sh
+python3 ./h1_stats.py ./results
 ```
 
-`results/e2.csv` has one row per run (spurious retransmissions, goodput, reordering rate).
+To reproduce the Stage 2 Python feasibility pilot:
+```bash
+python3 ruft_pilot.py
+```
